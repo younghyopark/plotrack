@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "plotrack"
+version = "0.1.0"
+description = "Blazing-fast local experiment tracking. Drop-in wandb replacement."
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+server = [
+    "litestar[standard]>=2.0",
+    "uvicorn[standard]>=0.24",
+    "watchfiles>=0.20",
+]
+
+[project.scripts]
+plotrack = "plotrack.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plotrack"]
