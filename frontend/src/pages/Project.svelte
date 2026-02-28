@@ -39,6 +39,8 @@
   let colorPickerAnchor = null;
   let colorDotEls = {};
   let colorTick = 0;  // bump to force re-render after color change
+  let flashingRunIds = new Set();
+  let flashTimeouts = {};
   let mobileSidebarOpen = false;
 
   // Filter tags
@@ -48,6 +50,17 @@
   let newTagName = '';
   let newTagFilter = '';
   let tagInputEl;
+
+  function flashRun(runId) {
+    if (flashTimeouts[runId]) clearTimeout(flashTimeouts[runId]);
+    flashingRunIds.add(runId);
+    flashingRunIds = new Set(flashingRunIds);
+    flashTimeouts[runId] = setTimeout(() => {
+      flashingRunIds.delete(runId);
+      flashingRunIds = new Set(flashingRunIds);
+      delete flashTimeouts[runId];
+    }, 600);
+  }
 
   $: activeFilter = activeTagIdx >= 0 && activeTagIdx < tags.length ? tags[activeTagIdx].filter : '';
   $: filteredRuns = activeFilter
@@ -316,6 +329,7 @@
               recordSamples(pointCount);
               lastActivityTime[run.id] = Date.now() / 1000;
               lastActivityTime = lastActivityTime;
+              flashRun(run.id);
             }
             chartData = updated;
           },
@@ -431,7 +445,7 @@
                 on:click|preventDefault|stopPropagation={() => openColorPicker(run.id)}
               ></span>
               <span class="run-info">
-                <span class="run-name">{run.name}</span>
+                <span class="run-name" class:flashing={flashingRunIds.has(run.id)}>{run.name}</span>
                 <span class="run-meta">
                   <span class="run-time">{timeAgo(lastActivityTime[run.id] || run.last_log_time || run.start_time)}</span>
                 </span>
@@ -779,6 +793,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .run-name.flashing {
+    animation: name-glow 1s ease-out;
+  }
+  @keyframes name-glow {
+    0%   { text-shadow: 0 0 6px rgba(255, 200, 50, 1), 0 0 16px rgba(255, 200, 50, 0.7), 0 0 28px rgba(255, 200, 50, 0.4); color: #b8860b; }
+    50%  { text-shadow: 0 0 4px rgba(255, 200, 50, 0.6), 0 0 10px rgba(255, 200, 50, 0.3); color: #9a7520; }
+    100% { text-shadow: none; }
   }
 
   .run-meta {

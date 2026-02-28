@@ -21,6 +21,7 @@ from plotrack.server.routes import (
     list_projects,
     list_runs,
     put_viewstate,
+    set_run_color,
 )
 from plotrack.server.sse import sse_run
 
@@ -35,6 +36,7 @@ def create_app(data_dir: Path | None = None) -> Litestar:
         list_projects,
         list_runs,
         get_run,
+        set_run_color,
         get_config,
         list_metric_keys,
         get_metric,

@@ -9,11 +9,6 @@ export function runColor(index) {
   return PALETTE[index % PALETTE.length];
 }
 
-// Stable color assignment: each run ID gets a fixed color that won't change
-// when new runs are added. Colors are assigned in order of first appearance.
-const _runColorMap = new Map();
-let _nextColorIdx = 0;
-
 // Custom color overrides (from server-persisted meta.json)
 const _customColors = new Map();
 
@@ -30,12 +25,17 @@ export function getRunColor(runId) {
   return stableRunColor(runId);
 }
 
-export function stableRunColor(runId) {
-  if (!_runColorMap.has(runId)) {
-    _runColorMap.set(runId, _nextColorIdx);
-    _nextColorIdx++;
+// Hash-based color: deterministic from run ID string, stable across refreshes
+function hashStr(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
   }
-  return PALETTE[_runColorMap.get(runId) % PALETTE.length];
+  return Math.abs(h);
+}
+
+export function stableRunColor(runId) {
+  return PALETTE[hashStr(String(runId)) % PALETTE.length];
 }
 
 export function dimColor(hex, alpha) {

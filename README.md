@@ -2,6 +2,10 @@
 
 Blazing-fast local experiment tracking. Drop-in wandb replacement.
 
+Think of it as:
+- **100x faster wandb**, running entirely locally
+- **A modernized, feature-rich TensorBoard**
+
 PloTrack logs metrics with ~50ns overhead per call using a lock-free background writer, stores everything locally in compact binary files, and serves a live dashboard with real-time streaming updates.
 
 ## Features

@@ -7,11 +7,31 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from plotrack import __version__
 
 _PLOTRACK_DIR = Path(os.environ.get("PLOTRACK_DIR", Path.home() / ".plotrack"))
 _SERVER_JSON = _PLOTRACK_DIR / "server.json"
 _SERVER_LOG = _PLOTRACK_DIR / "server.log"
+
+# --- pretty printing ---
+
+_BOLD = "\033[1m"
+_DIM = "\033[2m"
+_GREEN = "\033[32m"
+_CYAN = "\033[36m"
+_YELLOW = "\033[33m"
+_RED = "\033[31m"
+_RESET = "\033[0m"
+
+
+def _banner():
+    print()
+    print(f"  {_BOLD}PloTrack{_RESET} {_DIM}v{__version__}{_RESET}")
+    print(f"  {_DIM}Blazing-fast local experiment tracking{_RESET}")
+    print()
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -34,17 +54,25 @@ def _read_server_info() -> dict | None:
 # --- commands ---
 
 def _cmd_start(args):
+    _banner()
+
     _PLOTRACK_DIR.mkdir(parents=True, exist_ok=True)
+    data_dir = Path(args.data_dir) if args.data_dir else _PLOTRACK_DIR
 
     # Check if already running
     info = _read_server_info()
     if info and _is_pid_alive(info["pid"]):
-        print(f"Server already running (PID {info['pid']})")
+        print(f"  {_YELLOW}Server already running{_RESET} {_DIM}(PID {info['pid']}){_RESET}")
         _print_url(info)
+        print()
         return
 
     port = args.port
     host = args.host
+
+    print(f"  {_DIM}Data directory:{_RESET}  {data_dir}")
+    print(f"  {_DIM}Server log:{_RESET}      {_SERVER_LOG}")
+    print()
 
     cmd = [sys.executable, "-m", "plotrack.server", "--port", str(port), "--host", host]
     if args.data_dir:
@@ -58,11 +86,19 @@ def _cmd_start(args):
         start_new_session=True,
     )
 
+    # Brief wait to check the process started OK
+    time.sleep(0.3)
+    if proc.poll() is not None:
+        print(f"  {_RED}Server failed to start.{_RESET} Check logs: {_SERVER_LOG}")
+        print()
+        return
+
     info = {"pid": proc.pid, "port": port, "host": host}
     _SERVER_JSON.write_text(json.dumps(info))
 
-    print(f"Plotrack server started (PID {proc.pid})")
+    print(f"  {_GREEN}Server started{_RESET} {_DIM}(PID {proc.pid}){_RESET}")
     _print_url(info)
+    print()
 
     if not args.no_open:
         import webbrowser
@@ -70,19 +106,23 @@ def _cmd_start(args):
 
 
 def _cmd_stop(args):
+    _banner()
+
     info = _read_server_info()
     if not info:
-        print("No server running.")
+        print(f"  {_DIM}No server running.{_RESET}")
+        print()
         return
 
     pid = info["pid"]
     if _is_pid_alive(pid):
         os.kill(pid, signal.SIGTERM)
-        print(f"Server stopped (PID {pid}).")
+        print(f"  {_GREEN}Server stopped{_RESET} {_DIM}(PID {pid}){_RESET}")
     else:
-        print("Server was not running.")
+        print(f"  {_DIM}Server was not running.{_RESET}")
 
     _SERVER_JSON.unlink(missing_ok=True)
+    print()
 
 
 def _cmd_status(args):

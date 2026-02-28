@@ -4,6 +4,7 @@
   import 'uplot/dist/uPlot.min.css';
   import { DEFAULT_SETTINGS } from '../lib/orderStore.js';
   import { dimColor } from '../lib/colors.js';
+  import { formatNumber } from '../lib/format.js';
   import ChartSettingsPopup from './ChartSettingsPopup.svelte';
 
   export let title = '';
@@ -11,6 +12,7 @@
   export let fixedHeight = null;
   export let chartSettings = { ...DEFAULT_SETTINGS };
   export let highlightedRunId = null;
+  export let project = '';
 
   const dispatch = createEventDispatcher();
 
@@ -26,6 +28,148 @@
 
   // Mutable ref so uPlot stroke functions can read current highlight state
   let _hlRunId = null;
+  let _tooltipText = '';
+  let prevTotalPoints = 0;
+
+  function tooltipPlugin() {
+    let tooltipEl = null;
+    let lastIdx = null;
+
+    function init(u) {
+      tooltipEl = document.createElement('div');
+      tooltipEl.className = 'uplot-tooltip';
+      tooltipEl.style.display = 'none';
+      tooltipEl.style.position = 'absolute';
+      tooltipEl.style.pointerEvents = 'none';
+      tooltipEl.style.zIndex = '100';
+      u.over.appendChild(tooltipEl);
+
+      u.over.addEventListener('mouseleave', () => {
+        tooltipEl.style.display = 'none';
+        lastIdx = null;
+        _tooltipText = '';
+      });
+
+      u.over.addEventListener('click', (e) => {
+        if (!(e.metaKey || e.ctrlKey)) return;
+        const idx = u.cursor.idx;
+        if (idx == null || !project) return;
+        const closest = findClosestSeries(u, idx);
+        if (closest) {
+          window.open(`#/project/${encodeURIComponent(project)}/run/${closest.runId}`, '_blank');
+        }
+      });
+
+      const onCopy = (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'c' && _tooltipText) {
+          navigator.clipboard.writeText(_tooltipText);
+          e.preventDefault();
+        }
+      };
+      u.over.addEventListener('mouseenter', () => document.addEventListener('keydown', onCopy));
+      u.over.addEventListener('mouseleave', () => document.removeEventListener('keydown', onCopy));
+    }
+
+    function setCursor(u) {
+      if (!tooltipEl) return;
+      const idx = u.cursor.idx;
+      // Hide during drag-zoom
+      if (u.select && u.select.width > 0) {
+        tooltipEl.style.display = 'none';
+        return;
+      }
+      if (idx == null) {
+        tooltipEl.style.display = 'none';
+        lastIdx = null;
+        _tooltipText = '';
+        return;
+      }
+      if (idx === lastIdx) {
+        positionTooltip(u, tooltipEl);
+        return;
+      }
+      lastIdx = idx;
+
+      const sm = chartSettings.smoothing || 0;
+      const step = u.data[0][idx];
+      if (step == null || isNaN(step)) {
+        tooltipEl.style.display = 'none';
+        return;
+      }
+
+      let html = `<div class="tt-step">${formatNumber(step)}</div>`;
+      let plain = `Step ${step}`;
+
+      for (let si = 0; si < series.length; si++) {
+        const s = series[si];
+        const rawIdx = sm > 0 ? (1 + si * 2) : (1 + si);
+        const rawVal = u.data[rawIdx]?.[idx];
+        if (rawVal == null || isNaN(rawVal)) continue;
+
+        let valStr;
+        if (sm > 0) {
+          const smoothedIdx = 1 + si * 2 + 1;
+          const smoothedVal = u.data[smoothedIdx]?.[idx];
+          valStr = (smoothedVal != null && !isNaN(smoothedVal))
+            ? `${formatNumber(smoothedVal)} (${formatNumber(rawVal)})`
+            : formatNumber(rawVal);
+        } else {
+          valStr = formatNumber(rawVal);
+        }
+
+        const displayName = s.runName.length > 25 ? s.runName.slice(0, 22) + '...' : s.runName;
+        html += `<div class="tt-row"><span class="tt-dot" style="background:${s.color}"></span><span class="tt-val">${valStr}</span> <span class="tt-name">${displayName}</span></div>`;
+        plain += `\n${s.runName}: ${valStr}`;
+      }
+
+      html += `<div class="tt-hint">&#8984;+C to copy tooltip contents</div>`;
+      if (project) html += `<div class="tt-hint">&#8984;+click to view run in new tab</div>`;
+
+      _tooltipText = plain;
+      tooltipEl.innerHTML = html;
+      tooltipEl.style.display = 'block';
+      positionTooltip(u, tooltipEl);
+    }
+
+    return { hooks: { init, setCursor } };
+  }
+
+  function findClosestSeries(u, idx) {
+    const cursorTop = u.cursor.top;
+    const sm = chartSettings.smoothing || 0;
+    let closest = null;
+    let minDist = Infinity;
+    for (let si = 0; si < series.length; si++) {
+      const dataIdx = sm > 0 ? (1 + si * 2 + 1) : (1 + si);
+      const val = u.data[dataIdx]?.[idx];
+      if (val == null || isNaN(val)) continue;
+      const yPos = u.valToPos(val, 'y');
+      const dist = Math.abs(cursorTop - yPos);
+      if (dist < minDist) { minDist = dist; closest = series[si]; }
+    }
+    return closest;
+  }
+
+  function positionTooltip(u, el) {
+    const left = u.cursor.left;
+    const top = u.cursor.top;
+    const overW = u.over.clientWidth;
+    const overH = u.over.clientHeight;
+    const ttW = el.offsetWidth;
+    const ttH = el.offsetHeight;
+    const PAD = 12;
+
+    let x = left + PAD;
+    if (x + ttW > overW) x = left - ttW - PAD;
+    if (x < 0) x = 0;
+
+    let y = top - ttH / 2;
+    if (y < 0) y = 0;
+    if (y + ttH > overH) y = overH - ttH;
+
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+  }
 
   let resizing = false;
   let previewW = 0;
@@ -187,6 +331,7 @@
       ],
       scales: { x: xScale, y: yScale },
       legend: { show: false },
+      plugins: [tooltipPlugin()],
     };
   }
 
@@ -202,6 +347,13 @@
     if (chart) { chart.destroy(); chart = null; }
     chart = new uPlot(buildOpts(series, chartPlot.clientWidth), buildData(series), chartPlot);
     prevSeriesCount = series.length;
+  }
+
+  function totalPoints(ser) {
+    if (!ser) return 0;
+    let n = 0;
+    for (const s of ser) n += (s.steps?.length || 0);
+    return n;
   }
 
   // Watch series prop by reference — only update chart when it actually changes
@@ -367,6 +519,51 @@
     width: 100%;
     flex: 1;
     min-height: 0;
+  }
+  .chart-plot :global(.uplot-tooltip) {
+    background: rgba(30, 30, 30, 0.92);
+    color: #e6e6e6;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 0.7rem;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    line-height: 1.5;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    max-width: 320px;
+  }
+  .chart-plot :global(.tt-step) {
+    font-weight: 600;
+    margin-bottom: 2px;
+    color: #fff;
+    font-size: 0.72rem;
+  }
+  .chart-plot :global(.tt-row) {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .chart-plot :global(.tt-dot) {
+    width: 8px;
+    height: 3px;
+    border-radius: 1px;
+    flex-shrink: 0;
+  }
+  .chart-plot :global(.tt-val) {
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    color: #fff;
+  }
+  .chart-plot :global(.tt-name) {
+    color: #a0a0a0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 160px;
+  }
+  .chart-plot :global(.tt-hint) {
+    margin-top: 3px;
+    font-size: 0.6rem;
+    color: #808080;
   }
   .resize-handle {
     position: absolute;
